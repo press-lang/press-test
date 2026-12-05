@@ -1,0 +1,33 @@
+# PressUI component gallery — one declarative view exercising every @pressUI call.
+# Build with `rho build` in this dir, run with PRESS_UI_HEADLESS=1 for a
+# headless check or without it to open the interactive crystal-glass window.
+def view()(
+  (
+    background(10, 16, 30, 0.96)@pressUI,
+    theme(58, 92, 140, 0.66)@pressUI,
+    panel("gallery-shell", 24, 20, 952, 660, 30, 52, 88, 0.62)@pressUI,
+    heading("PressUI component gallery", 48, 36, 640, 48, 218, 235, 255, 0.96)@pressUI,
+    label("Every widget, one declarative view — interact, then close", 50, 88, 700, 30, 145, 184, 224, 0.76)@pressUI,
+    separator(48, 126, 904, 6, 120, 172, 224, 0.34)@pressUI,
+    panel("inputs-card", 48, 146, 440, 520, 46, 83, 132, 0.54)@pressUI,
+    heading("Inputs", 68, 162, 300, 40, 210, 230, 250, 0.92)@pressUI,
+    button("gallery-go", "Press me", 68, 214, 400, 52, 40, 128, 192, 0.74)@pressUI,
+    text_input("gallery-name", "crystal", 68, 278, 400, 52, 48, 88, 140, 0.66)@pressUI,
+    slider("gallery-volume", 35, 0, 100, 68, 342, 400, 56, 62, 94, 158, 0.66)@pressUI,
+    checkbox("gallery-glass", "Crystal refraction", true, 68, 410, 400, 52, 74, 110, 168, 0.62)@pressUI,
+    if(button("gallery-count", "Count a click", 68, 474, 400, 52, 40, 110, 170, 0.70)@pressUI)(store("clicks", load("clicks", 0)@pressUI + 1)@pressUI),
+    number(load("clicks", 0)@pressUI, 68, 538, 400, 52, 58, 102, 155, 0.64)@pressUI,
+    panel("outputs-card", 512, 146, 440, 520, 62, 54, 104, 0.52)@pressUI,
+    heading("Live outputs", 532, 162, 320, 40, 224, 220, 250, 0.92)@pressUI,
+    label("Slider value, read back with load()", 532, 214, 400, 30, 170, 196, 228, 0.72)@pressUI,
+    number(load("gallery-volume", 35)@pressUI, 532, 248, 400, 52, 58, 102, 155, 0.64)@pressUI,
+    label("Progress mirrors the slider", 532, 312, 400, 30, 170, 196, 228, 0.72)@pressUI,
+    progress(load("gallery-volume", 35)@pressUI / 100, 532, 346, 400, 34, 54, 128, 190, 0.64)@pressUI,
+    separator(532, 392, 400, 6, 120, 172, 224, 0.34)@pressUI,
+    label("Stored click count", 532, 410, 400, 30, 170, 196, 228, 0.72)@pressUI,
+    number(load("clicks", 0)@pressUI, 532, 444, 400, 52, 58, 102, 155, 0.64)@pressUI,
+    if(button("gallery-quit", "Close application", 532, 508, 250, 54, 154, 62, 76, 0.70)@pressUI)(quit()@pressUI)
+  )
+)
+window("PressUI · component gallery", 1000, 700)@pressUI
+run("view")@pressUI

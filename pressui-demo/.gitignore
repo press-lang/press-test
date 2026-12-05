@@ -1,0 +1,16 @@
+/pressCACHE
+/press
+/press.ll
+/press.s
+/press.o
+/press_rt.c
+/rho.list
+/pressINDEX/
+
+# IDE
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
