@@ -1,0 +1,23 @@
+# fetched compiler + rho toolchain (see scripts/fetch-press-binaries.sh)
+/.toolchain/
+
+# vendored press source snapshot (see scripts/vendor-press-sources.sh):
+# shim sources rho compiles per language, plus the ABI header and registry
+/shims/
+/runtime/
+/ecosystems/
+
+# per-pong rho build outputs
+pong/**/pressCACHE/
+pong/**/press
+pong/**/press.ll
+pong/**/press.s
+pong/**/press.o
+pong/**/press_rt.c
+pong/**/rho.list
+pong/**/pressINDEX/
+
+# test-runner artefacts
+.tooltest/
+__pycache__/
+*.pyc

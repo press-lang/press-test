@@ -1,0 +1,75 @@
+name: press-test (pong per language)
+
+# Builds every pong/<lang> with the latest compiler+rho binaries from the
+# latest successful `Build compiler + rho` run of the press repo
+# (auto-detected by scripts/fetch-press-binaries.sh — no pinned version),
+# then runs each game headless and checks its ok-marker.
+#
+# Only Linux is supported (rho shells out to llc + a gcc-style driver).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'
+
+jobs:
+  pong-per-language:
+    name: Pong per language on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 21 tools (llc for rho build)
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 21
+          sudo apt-get install -y llvm-21-dev libpolly-21-dev zlib1g-dev libffi-dev libxml2-dev gcc g++
+          echo "/usr/lib/llvm-21/bin" >> "$GITHUB_PATH"
+
+      # Shim + toolchain prerequisites (mirrors press's test.yml so the
+      # maximum number of pongs PASS instead of SKIP). Missing pieces only
+      # turn their pong into a SKIP — see tests/test_all.py.
+      - name: Install shim toolchains
+        run: |
+          sudo apt-get install -y g++ python3 python3-pip ruby-dev liblua5.4-dev lua5.4 default-jdk nodejs npm
+          sudo ln -sf /usr/bin/lua5.4 /usr/local/bin/lua || true
+
+      - name: Install wasmtime C API (wasm shim)
+        run: |
+          wasmtime=wasmtime-v51.0.0-x86_64-linux-c-api
+          curl -sSL -o "/tmp/$wasmtime.tar.xz" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/$wasmtime.tar.xz"
+          tar -xJf "/tmp/$wasmtime.tar.xz" -C /tmp
+          echo "WASMTIME_CFLAGS=-I/tmp/$wasmtime/include" >> "$GITHUB_ENV"
+          echo "WASMTIME_LDFLAGS=-L/tmp/$wasmtime/lib -lwasmtime -Wl,-rpath,/tmp/$wasmtime/lib" >> "$GITHUB_ENV"
+
+      - name: Fetch latest compiler + rho (auto-detected successful press build)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRESS_REPO: jason1015-coder/press
+        run: ./scripts/fetch-press-binaries.sh
+
+      - name: Full suite (coverage + build + run per language)
+        env:
+          SDL_VIDEODRIVER: dummy
+          PRESS_PONG_LIMIT_MS: '500'
+        run: python3 tests/test_all.py
+
+      - name: Upload built pongs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: press-pongs-${{ matrix.os }}
+          path: pong/*/press
+          if-no-files-found: warn
+          retention-days: 7
