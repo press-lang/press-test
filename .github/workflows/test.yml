@@ -1,9 +1,11 @@
 name: press-test (pong per language)
 
-# Builds every pong/<lang> with the latest compiler+rho binaries from the
-# latest successful `Build compiler + rho` run of the press repo
-# (auto-detected by scripts/fetch-press-binaries.sh — no pinned version),
-# runs each game headless and checks its ok-marker, then stages, verifies
+# Builds every pong/<lang> with compiler+rho binaries from a `Build compiler
+# + rho` run of the press repo. The press repo dispatches `press-built` with
+# the run id of each successful build, so that exact build is tested (see
+# scripts/fetch-press-binaries.sh). Pushes, PRs, the schedule and manual runs
+# without a run id fall back to the latest successful press build.
+# Runs each game headless and checks its ok-marker, then stages, verifies
 # and uploads a WORKING Linux binary per language.
 #
 # Only Linux is supported (rho shells out to llc + a gcc-style driver).
@@ -13,7 +15,13 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  repository_dispatch:
+    types: [press-built]
   workflow_dispatch:
+    inputs:
+      press_run_id:
+        description: 'press "Build compiler + rho" run id to test (default: latest successful)'
+        required: false
   schedule:
     - cron: '0 6 * * *'
 
@@ -113,10 +121,13 @@ jobs:
           echo "WASMTIME_CFLAGS=-I/tmp/$wasmtime/include" >> "$GITHUB_ENV"
           echo "WASMTIME_LDFLAGS=-L/tmp/$wasmtime/lib -lwasmtime -Wl,-rpath,/tmp/$wasmtime/lib" >> "$GITHUB_ENV"
 
-      - name: Fetch latest compiler + rho (auto-detected successful press build)
+      - name: Fetch compiler + rho (pinned press run, else latest successful)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Artifacts live in the press repo, so a PAT with Actions read on it
+          # is needed (GITHUB_TOKEN only reaches this repo).
+          GITHUB_TOKEN: ${{ secrets.PRESS_TEST_TOKEN || secrets.GITHUB_TOKEN }}
           PRESS_REPO: jason1015-coder/press
+          PRESS_RUN_ID: ${{ github.event.client_payload.run_id || github.event.inputs.press_run_id }}
         run: ./scripts/fetch-press-binaries.sh
 
       - name: Full suite (coverage + build + run per language)

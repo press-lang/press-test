@@ -1,27 +1,36 @@
 #!/usr/bin/env bash
-# Fetch the latest compiler + rho binaries from the latest successful
-# `Build compiler + rho` workflow run of the press repo.
+# Fetch compiler + rho binaries from a `Build compiler + rho` workflow run of
+# the press repo.
 #
-# Auto-detection (no hardcoded run id or version):
-#   1. GET /repos/{owner}/{repo}/actions/workflows -> workflow id whose
-#      path ends in `build-compiler-rho.yml` (name: "Build compiler + rho").
-#   2. GET .../actions/workflows/{id}/runs?status=completed&per_page=20
-#      -> newest run with conclusion == success on main/master
-#      (PRESS_REF overrides the branch filter; empty = any branch).
-#   3. GET .../actions/runs/{run_id}/artifacts -> artifact named
-#      press-binaries-ubuntu-latest (fallback: press-binaries-*) and
-#      download its zip.
-#   4. Unzip to $PRESS_TOOLCHAIN_DIR, chmod +x, verify
-#      press-binaries.commit equals the run's head_sha.
+#   Pinned (PRESS_RUN_ID set, as sent by press's build on each successful
+#   push build): use exactly that run. Any branch/workflow file is accepted,
+#   and local fallbacks are disabled so the tested binaries are provably the
+#   ones that run produced.
 #
-# Fallbacks (in order): sibling ../press checkout release binaries,
-# from-source cargo build of ../press, hard error otherwise.
+#   Unpinned: auto-detect the newest successful run on main/master:
+#     1. GET /repos/{owner}/{repo}/actions/workflows -> workflow id whose
+#        path ends in `build-compiler-rho.yml` (name: "Build compiler + rho").
+#     2. GET .../actions/workflows/{id}/runs?status=completed&per_page=20
+#        -> newest run with conclusion == success on main/master
+#        (PRESS_REF overrides the branch filter; empty = any branch).
+#
+#   Then, in both modes:
+#     3. GET .../actions/runs/{run_id}/artifacts -> artifact named
+#        press-binaries-ubuntu-latest (fallback: press-binaries-*) and
+#        download its zip.
+#     4. Unzip to $PRESS_TOOLCHAIN_DIR, chmod +x, verify
+#        press-binaries.commit equals the run's head_sha.
+#
+# Fallbacks (unpinned only, in order): sibling ../press checkout release
+# binaries, from-source cargo build of ../press, hard error otherwise.
 #
 # Env:
+#   PRESS_RUN_ID         pin to this press run id (default: auto-detect)
 #   PRESS_REPO           owner/repo (default: jason1015-coder/press)
 #   PRESS_TOOLCHAIN_DIR  output dir (default: <press-test>/.toolchain)
 #   PRESS_REF            branch filter, e.g. main (default: main/master only)
-#   GITHUB_TOKEN|GH_TOKEN  optional, raises API rate limits
+#   GITHUB_TOKEN|GH_TOKEN  optional, raises API rate limits; required to
+#                          download artifacts
 #   PRESS_LOCAL_OK=0     set to 0 to disable the local-checkout fallback
 set -euo pipefail
 
@@ -45,6 +54,12 @@ api_get() {
     "$1"
 }
 
+# A pinned run must be the binaries it produced, so never substitute a
+# local build for it.
+if [ -n "${PRESS_RUN_ID:-}" ]; then
+  PRESS_LOCAL_OK=0
+fi
+
 # --- local fallback helper -------------------------------------------------
 use_local_checkout() {
   local press_dir
@@ -60,16 +75,30 @@ use_local_checkout() {
   return 1
 }
 
-# --- 1. find the compiler workflow -----------------------------------------
-echo "resolving latest successful build for ${REPO} ..." >&2
-if ! workflows_json="$(api_get "$API/actions/workflows?per_page=100")"; then
-  echo "warning: GitHub API unreachable; trying local checkout fallback" >&2
-  if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
-  echo "error: cannot reach GitHub API and no local press checkout with release binaries" >&2
-  exit 1
-fi
+if [ -n "${PRESS_RUN_ID:-}" ]; then
+  # --- 1-2 (pinned). resolve exactly this run ------------------------------
+  echo "resolving pinned press run ${PRESS_RUN_ID} for ${REPO} ..." >&2
+  run_fields="$(api_get "$API/actions/runs/${PRESS_RUN_ID}" | python3 -c '
+import json, sys
+run = json.load(sys.stdin)
+if run.get("conclusion") == "success":
+    print(run["id"], run.get("head_sha", ""), run.get("head_branch", "") or "")
+')"
+  if [ -z "$run_fields" ]; then
+    echo "error: press run ${PRESS_RUN_ID} is missing or did not succeed" >&2
+    exit 1
+  fi
+else
+  # --- 1. find the compiler workflow ---------------------------------------
+  echo "resolving latest successful build for ${REPO} ..." >&2
+  if ! workflows_json="$(api_get "$API/actions/workflows?per_page=100")"; then
+    echo "warning: GitHub API unreachable; trying local checkout fallback" >&2
+    if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
+    echo "error: cannot reach GitHub API and no local press checkout with release binaries" >&2
+    exit 1
+  fi
 
-workflow_id="$(printf '%s' "$workflows_json" | python3 -c '
+  workflow_id="$(printf '%s' "$workflows_json" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
 for wf in data.get("workflows", []):
@@ -79,17 +108,17 @@ for wf in data.get("workflows", []):
         print(wf["id"])
         break
 ')"
-if [ -z "$workflow_id" ]; then
-  echo "error: 'Build compiler + rho' workflow not found in ${REPO}" >&2
-  printf '%s' "$workflows_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([ (w.get('name'),w.get('path')) for w in d.get('workflows',[]) ])" >&2 || true
-  if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
-  exit 1
-fi
+  if [ -z "$workflow_id" ]; then
+    echo "error: 'Build compiler + rho' workflow not found in ${REPO}" >&2
+    printf '%s' "$workflows_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print([ (w.get('name'),w.get('path')) for w in d.get('workflows',[]) ])" >&2 || true
+    if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
+    exit 1
+  fi
 
-# --- 2. newest successful completed run ------------------------------------
-runs_json="$(api_get "$API/actions/workflows/${workflow_id}/runs?status=completed&per_page=20")"
-# shellcheck disable=SC2086
-run_fields="$(printf '%s' "$runs_json" | REF_FILTER="$REF_FILTER" python3 -c '
+  # --- 2. newest successful completed run ----------------------------------
+  runs_json="$(api_get "$API/actions/workflows/${workflow_id}/runs?status=completed&per_page=20")"
+  # shellcheck disable=SC2086
+  run_fields="$(printf '%s' "$runs_json" | REF_FILTER="$REF_FILTER" python3 -c '
 import json, os, sys
 data = json.load(sys.stdin)
 raw = os.environ.get("REF_FILTER", "")
@@ -103,15 +132,16 @@ for run in data.get("workflow_runs", []):
     print(run["id"], run.get("head_sha", ""), branch)
     break
 ')"
-if [ -z "$run_fields" ]; then
-  echo "error: no successful 'Build compiler + rho' run found on main/master for ${REPO}" >&2
-  if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
-  exit 1
+  if [ -z "$run_fields" ]; then
+    echo "error: no successful 'Build compiler + rho' run found on main/master for ${REPO}" >&2
+    if [ "${PRESS_LOCAL_OK:-1}" = "1" ] && use_local_checkout; then exit 0; fi
+    exit 1
+  fi
 fi
 run_id="$(echo "$run_fields" | awk '{print $1}')"
 head_sha="$(echo "$run_fields" | awk '{print $2}')"
 head_branch="$(echo "$run_fields" | awk '{print $3}')"
-echo "latest successful run: id=${run_id} branch=${head_branch} sha=${head_sha}" >&2
+echo "press run: id=${run_id} branch=${head_branch} sha=${head_sha}" >&2
 
 # --- 3. locate the binaries artifact ---------------------------------------
 artifacts_json="$(api_get "$API/actions/runs/${run_id}/artifacts?per_page=100")"
@@ -171,7 +201,7 @@ else
     "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vendor-press-sources.sh"
     exit 0
   fi
-  echo "error: cannot download press binaries and no local press build available" >&2
+  echo "error: cannot download press binaries${PRESS_RUN_ID:+ for pinned run ${PRESS_RUN_ID}} and no local press build available" >&2
   exit 1
 fi
 
