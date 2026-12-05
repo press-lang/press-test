@@ -21,3 +21,11 @@ pong/**/pressINDEX/
 .tooltest/
 __pycache__/
 *.pyc
+
+# IDE
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

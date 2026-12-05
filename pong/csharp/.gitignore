@@ -5,4 +5,12 @@
 /press.o
 /press_rt.c
 /rho.list
-/pressINDEX
+/pressINDEX/
+
+# IDE
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

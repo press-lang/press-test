@@ -3,7 +3,8 @@ name: press-test (pong per language)
 # Builds every pong/<lang> with the latest compiler+rho binaries from the
 # latest successful `Build compiler + rho` run of the press repo
 # (auto-detected by scripts/fetch-press-binaries.sh — no pinned version),
-# then runs each game headless and checks its ok-marker.
+# runs each game headless and checks its ok-marker, then stages, verifies
+# and uploads a WORKING Linux binary per language.
 #
 # Only Linux is supported (rho shells out to llc + a gcc-style driver).
 
@@ -28,6 +29,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pinned interpreters whose real wheels/packages only exist for
+      # specific versions (pygame ships wheels for 3.12; the runner default
+      # may be newer). The pongs steal with a "true" no-op install so this
+      # is mostly hermetic, but the tool gate (`python3 -m pip`) must pass.
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # npm for the javascript/typescript tool gate (`npm --version`).
+      # The node SHIM still links the system libnode, so libnode-dev is
+      # installed via apt below for /usr/include/node + -lnode.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Setup .NET (csharp/fsharp tool gate)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.x'
+
+      - name: Install Rust toolchain (rust tool gate)
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install LLVM 21 tools (llc for rho build)
         run: |
           wget -q https://apt.llvm.org/llvm.sh
@@ -36,13 +67,42 @@ jobs:
           sudo apt-get install -y llvm-21-dev libpolly-21-dev zlib1g-dev libffi-dev libxml2-dev gcc g++
           echo "/usr/lib/llvm-21/bin" >> "$GITHUB_PATH"
 
-      # Shim + toolchain prerequisites (mirrors press's test.yml so the
-      # maximum number of pongs PASS instead of SKIP). Missing pieces only
-      # turn their pong into a SKIP — see tests/test_all.py.
-      - name: Install shim toolchains
+      # Every remaining language toolchain so every pong BUILDS instead of
+      # SKIPping (see tests/test_all.py TOOL_CHECKS/SHIM_PREREQS). Missing
+      # pieces used to turn their pong into a SKIP — the stage step below
+      # now fails the job if any pong has no binary, so installs must stay
+      # in sync with press/ecosystems/*.toml.
+      - name: Install language toolchains
         run: |
-          sudo apt-get install -y g++ python3 python3-pip ruby-dev liblua5.4-dev lua5.4 default-jdk nodejs npm
+          sudo apt-get update
+          sudo apt-get install -y \
+            g++ python3 python3-pip ruby-dev liblua5.4-dev lua5.4 default-jdk \
+            libnode-dev php-cli composer
+          # best-effort: kotlin/fsharp/mono may be absent on some images;
+          # the stage step below reports exactly which pongs still SKIP.
+          sudo apt-get install -y kotlin fsharp mono-complete || true
           sudo ln -sf /usr/bin/lua5.4 /usr/local/bin/lua || true
+          # kotlin/fsharp/mono are best-effort on some images; show what we got
+          for t in cc g++ cargo go python3 npm dotnet swift php composer kotlinc fsharp ruby lua javac; do
+            which "$t" 2>/dev/null || echo "MISSING: $t"
+          done
+
+      - name: Export shim flags (ruby/lua/java)
+        run: |
+          # Ruby shim compiles with ${RUBY_CFLAGS}/${RUBY_LDFLAGS}
+          if command -v ruby >/dev/null; then
+            echo "RUBY_CFLAGS=$(ruby -rrbconfig -e 'print "-I#{RbConfig::CONFIG["rubyhdrdir"]} -I#{RbConfig::CONFIG["rubyarchhdrdir"]}"')" >> "$GITHUB_ENV"
+            echo "RUBY_LDFLAGS=$(ruby -rrbconfig -e 'print "-L#{RbConfig::CONFIG["libdir"]} -L#{RbConfig::CONFIG["rubyarchdir"]} #{RbConfig::CONFIG["LIBRUBYARG"]}"')" >> "$GITHUB_ENV"
+          fi
+          # Lua shim compiles with ${LUA_CFLAGS}/${LUA_LDFLAGS}
+          if [ -d /usr/include/lua5.4 ]; then
+            echo "LUA_CFLAGS=-I/usr/include/lua5.4" >> "$GITHUB_ENV"
+            echo "LUA_LDFLAGS=-llua5.4" >> "$GITHUB_ENV"
+          fi
+          # JVM shim compiles against $JAVA_HOME (java/scala/kotlin)
+          if command -v javac >/dev/null; then
+            echo "JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")" >> "$GITHUB_ENV"
+          fi
 
       - name: Install wasmtime C API (wasm shim)
         run: |
@@ -65,11 +125,85 @@ jobs:
           PRESS_PONG_LIMIT_MS: '500'
         run: python3 tests/test_all.py
 
-      - name: Upload built pongs
-        if: always()
+      # The point of this workflow is WORKING binaries, not just a green
+      # test log: every pong/<lang>/press must exist, be an executable Linux
+      # ELF, have no missing shared libs, and print its pong-<lang>-ok
+      # marker headless. Verified binaries are staged under dist/ with
+      # unique names (the old `pong/*/press` glob collided on one basename)
+      # plus a tarball + SHA256SUMS for downloaders.
+      - name: Stage and verify working Linux binaries
+        env:
+          SDL_VIDEODRIVER: dummy
+          PRESS_PONG_LIMIT_MS: '500'
+          PRESS_UI_HEADLESS: '1'
+        run: |
+          set -u
+          rm -rf dist
+          mkdir -p dist
+          pass=0; fail=0; failed=""
+          missing=""
+          for d in pong/*/; do
+            lang="$(basename "$d")"
+            bin="$d/press"
+            marker="pong-${lang}-ok"
+            out="dist/press-pong-${lang}-linux-x86_64"
+            if [ ! -x "$bin" ]; then
+              echo "MISSING $lang: $bin not built (toolchain still SKIPping?)" >&2
+              missing="$missing $lang"
+              fail=$((fail+1)); failed="$failed $lang"
+              continue
+            fi
+            if ! file "$bin" | grep -q 'ELF.*x86-64'; then
+              echo "FAIL $lang: not a Linux x86-64 ELF:" >&2; file "$bin" >&2
+              fail=$((fail+1)); failed="$failed $lang"; continue
+            fi
+            if ldd "$bin" 2>&1 | grep -q 'not found'; then
+              echo "FAIL $lang: missing shared libs:" >&2; ldd "$bin" >&2
+              fail=$((fail+1)); failed="$failed $lang"; continue
+            fi
+            if ! runout=$("$bin" 2>&1); then
+              echo "FAIL $lang: binary exited nonzero" >&2; printf '%s\n' "$runout" | head -n 5 >&2
+              fail=$((fail+1)); failed="$failed $lang"; continue
+            fi
+            if ! printf '%s' "$runout" | grep -qF "$marker"; then
+              echo "FAIL $lang: marker '$marker' not in output:" >&2; printf '%s\n' "$runout" | head -n 5 >&2
+              fail=$((fail+1)); failed="$failed $lang"; continue
+            fi
+            cp -f "$bin" "$out"
+            chmod +x "$out"
+            ldd "$bin" > "dist/press-pong-${lang}.ldd.txt" 2>&1 || true
+            echo "OK $lang -> $(basename "$out")"
+            pass=$((pass+1))
+          done
+          echo
+          echo "stage: pass=$pass fail=$fail"
+          if [ -n "$missing" ]; then
+            echo "missing binaries (not built):$missing" >&2
+          fi
+          if [ "$fail" -gt 0 ]; then
+            echo "failed:$failed" >&2
+            exit 1
+          fi
+          ( cd dist && sha256sum press-pong-*-linux-x86_64 > SHA256SUMS )
+          tar -czf "press-pongs-linux-x86_64.tar.gz" -C dist .
+          printf 'press-test pongs %s rho=%s\n' "$GITHUB_SHA" "$(cat .toolchain/press-binaries.commit 2>/dev/null || echo unknown)" > dist/BUILD_INFO.txt
+          ls -la dist
+
+      - name: Upload working pong binaries
         uses: actions/upload-artifact@v4
         with:
           name: press-pongs-${{ matrix.os }}
-          path: pong/*/press
-          if-no-files-found: warn
+          path: |
+            dist/press-pong-*-linux-x86_64
+            dist/SHA256SUMS
+            dist/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload pong bundle tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: press-pongs-bundle-${{ matrix.os }}
+          path: press-pongs-linux-x86_64.tar.gz
+          if-no-files-found: error
           retention-days: 7
