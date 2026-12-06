@@ -93,14 +93,14 @@ open a window.
    `GET /repos/{repo}/actions/workflows`,
 3. picks the newest `completed` + `success` run on `main`/`master`,
 4. downloads the `press-binaries-ubuntu-latest` artifact
-   (`presslang`, `rho`, `libpressui.a`, `press-binaries.commit`),
+   (`presslang`, `rho`, `press-binaries.commit`),
 5. verifies the `press-binaries.commit` stamp equals the run's `head_sha`,
 6. falls back to `../press/target/release` or a from-source
    `cargo build --release` when the API is unreachable and a press checkout
    is present.
 
 ```bash
-./scripts/fetch-press-binaries.sh          # -> .toolchain/{presslang,rho,libpressui.a}
+./scripts/fetch-press-binaries.sh          # -> .toolchain/{presslang,rho}
 ./scripts/build-all.sh                     # rho build every pong
 ./scripts/run-all.sh                       # run every pong, check markers
 python3 tests/test_all.py                  # full suite with PASS/SKIP/FAIL summary

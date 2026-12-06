@@ -217,7 +217,7 @@ else
   echo "warning: artifact has no press-binaries.commit stamp; skipping sha check" >&2
 fi
 
-ls -la "$OUT/presslang" "$OUT/rho" "$OUT/libpressui.a" >&2
+ls -la "$OUT/presslang" "$OUT/rho" >&2
 "$OUT/rho" help >/dev/null
 echo "toolchain ready: $OUT" >&2
 

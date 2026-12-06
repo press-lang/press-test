@@ -277,11 +277,12 @@ def main(argv):
         code, out = run([rho, "build"], cwd=d)
         if code != 0 or not os.path.isfile(os.path.join(d, "press")):
             tail = "\n".join(out.splitlines()[-15:])
-            low = (out + "toolchain is missing" + "not found").lower()
+            # Only a genuinely missing toolchain/shim dev file should SKIP; a
+            # failed `rho build` is a real failure and must not be hidden.
             if "toolchain is missing" in out or "is still missing" in out:
                 results.append((lang, "SKIP", "rho reports missing toolchain"))
-            elif "shim" in out.lower() and ("not found" in out.lower() or "failed to compile" in out.lower()
-                                            or "missing" in out.lower()):
+            elif "shim" in out.lower() and "not found" in out.lower() and \
+                    "failed to compile" not in out.lower():
                 results.append((lang, "SKIP", "shim dev files missing:\n" + tail))
             else:
                 results.append((lang, "FAIL", "rho build exit %d:\n%s" % (code, tail)))

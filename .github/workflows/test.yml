@@ -94,6 +94,10 @@ jobs:
           for t in cc g++ cargo go python3 npm dotnet swift php composer kotlinc ruby lua javac; do
             which "$t" 2>/dev/null || echo "MISSING: $t"
           done
+          # node shim compiles against distro libnode-dev headers + -lnode
+          test -d /usr/include/node || { echo "MISSING: /usr/include/node (libnode-dev)"; exit 1; }
+          ls -la /usr/include/node/node.h /usr/include/node/libplatform/libplatform.h
+          ls -la /usr/lib/x86_64-linux-gnu/libnode.* /usr/lib/*/libnode.* 2>/dev/null || true
 
       - name: Export shim flags (ruby/lua/java)
         run: |
