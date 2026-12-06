@@ -28,6 +28,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PONG_ROOT = os.path.join(ROOT, "pong")
 GRAPHICS_JSON = os.path.join(ROOT, "tests", "graphics_libs.json")
 
+# Registry keys intentionally not exercised by press-test. (Empty after dropping
+# `scala` and F# (`f`, `fsharp`) from the press registry.)
+EXCLUDED_LANGS = set()
+
 # Languages whose rho build compiles a shim that needs extra dev files.
 # Missing entries here mean "skip the pong", not "fail the suite".
 SHIM_PREREQS = {
@@ -36,13 +40,12 @@ SHIM_PREREQS = {
     "ruby": [("env", "RUBY_CFLAGS", "Ruby dev files (RUBY_CFLAGS)")],
     "lua": [("env", "LUA_CFLAGS", "Lua dev files (LUA_CFLAGS)")],
     "java": [("javahome", None, "a JDK with JNI headers (JAVA_HOME)")],
-    "scala": [("javahome", None, "a JDK with JNI headers (JAVA_HOME)")],
     "kotlin": [("javahome", None, "a JDK with JNI headers (JAVA_HOME)")],
     "wasm": [("env", "WASMTIME_CFLAGS", "wasmtime C API (WASMTIME_CFLAGS)")],
 }
 
 # `tool` checks mirrored from press/ecosystems/*.toml (sh -c fragments).
-# Languages without a tool entry (java/scala/kotlin share the JVM shim,
+# Languages without a tool entry (java/kotlin share the JVM shim,
 # custom/wasm/worker are header-only) have None -> no gate.
 TOOL_CHECKS = {
     "python": "python3 -m pip --version",
@@ -58,11 +61,8 @@ TOOL_CHECKS = {
     "php": "which composer",
     "ruby": "ruby --version",
     "lua": "lua -v",
-    "fsharp": "which dotnet",
-    "f": "which fsharp",
     "csharp": "which dotnet",
     "java": None,
-    "scala": None,
     "kotlin": "which kotlinc",
     "custom": None,
     "wasm": None,
@@ -134,6 +134,10 @@ def toolchain_missing(lang):
     return None
 
 
+def supported(keys):
+    return [k for k in keys if k not in EXCLUDED_LANGS]
+
+
 def registry_keys():
     """Primary ecosystem keys: sibling press checkout, else graphics map."""
     eco = os.path.join(ROOT, "..", "press", "ecosystems")
@@ -143,7 +147,7 @@ def registry_keys():
             if fn.endswith(".toml"):
                 keys.append(fn[:-len(".toml")])
         if keys:
-            return keys
+            return supported(keys)
     # fallback: ask the press GitHub repo for its ecosystems/ listing
     repo = os.environ.get("PRESS_REPO", "jason1015-coder/press")
     try:
@@ -155,8 +159,8 @@ def registry_keys():
             req.add_header("Authorization", "Bearer " + tok)
         with urllib.request.urlopen(req, timeout=20) as fh:
             data = json.load(fh)
-        names = sorted(e["name"][:-4] for e in data
-                       if e.get("name", "").endswith(".toml"))
+        names = supported(sorted(e["name"][:-4] for e in data
+                                 if e.get("name", "").endswith(".toml")))
         if names:
             return names
     except Exception:

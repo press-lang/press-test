@@ -59,7 +59,7 @@ jobs:
         with:
           go-version: stable
 
-      - name: Setup .NET (csharp/fsharp tool gate)
+      - name: Setup .NET (csharp tool gate)
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.x'
@@ -86,12 +86,12 @@ jobs:
           sudo apt-get install -y \
             g++ python3 python3-pip ruby-dev liblua5.4-dev lua5.4 default-jdk \
             libnode-dev php-cli composer
-          # best-effort: kotlin/fsharp/mono may be absent on some images;
+          # best-effort: kotlin may be absent on some images;
           # the stage step below reports exactly which pongs still SKIP.
-          sudo apt-get install -y kotlin fsharp mono-complete || true
+          sudo apt-get install -y kotlin || true
           sudo ln -sf /usr/bin/lua5.4 /usr/local/bin/lua || true
-          # kotlin/fsharp/mono are best-effort on some images; show what we got
-          for t in cc g++ cargo go python3 npm dotnet swift php composer kotlinc fsharp ruby lua javac; do
+          # kotlin is best-effort on some images; show what we got
+          for t in cc g++ cargo go python3 npm dotnet swift php composer kotlinc ruby lua javac; do
             which "$t" 2>/dev/null || echo "MISSING: $t"
           done
 
@@ -107,7 +107,7 @@ jobs:
             echo "LUA_CFLAGS=-I/usr/include/lua5.4" >> "$GITHUB_ENV"
             echo "LUA_LDFLAGS=-llua5.4" >> "$GITHUB_ENV"
           fi
-          # JVM shim compiles against $JAVA_HOME (java/scala/kotlin)
+          # JVM shim compiles against $JAVA_HOME (java/kotlin)
           if command -v javac >/dev/null; then
             echo "JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(which javac)")")")" >> "$GITHUB_ENV"
           fi

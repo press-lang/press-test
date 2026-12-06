@@ -22,14 +22,14 @@ press-test/
   pong/
     python/pressSRC/main.pressl
     javascript/pressSRC/main.pressl
-    ...                         one dir per primary ecosystem key (22 total)
+    ...                         one dir per tested ecosystem key (20 total)
   .toolchain/                   fetched presslang+rho (gitignored)
   shims/+runtime/+ecosystems/   vendored press snapshot rho compiles against (gitignored)
 ```
 
-## Supported languages (22)
+## Supported languages (19)
 
-Primary registry keys from `press/ecosystems/*.toml`:
+Tested registry keys from `press/ecosystems/*.toml`:
 
 | pong dir | language key | graphical library stolen |
 |---|---|---|
@@ -47,10 +47,7 @@ Primary registry keys from `press/ecosystems/*.toml`:
 | `java` | `java` | `javax.swing` |
 | `ruby` | `ruby` | `gosu` |
 | `lua` | `lua` | `love` |
-| `scala` | `scala` | `scalafx` |
 | `kotlin` | `kotlin` | `lwjgl` |
-| `fsharp` | `fsharp` | `SDL2-CS` |
-| `f` | `f` | `sdl2` |
 | `csharp` | `csharp` | `MonoGame.Framework` |
 | `custom` | `custom` | `pong-graphics` |
 | `wasm` | `wasm` | `sdl2` |
