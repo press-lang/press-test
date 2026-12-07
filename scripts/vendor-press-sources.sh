@@ -58,6 +58,13 @@ else
   mv "$tmp/$top/ecosystems" "$ROOT/ecosystems"
 fi
 
+
+# The runner's setup-node provides Node 22 headers whose V8 requires C++20,
+# but press's javascript shim is compiled with -std=c++17. Bump it.
+if [ -f "$ROOT/ecosystems/javascript.toml" ]; then
+  sed -i 's/-std=c++17/-std=c++20/g' "$ROOT/ecosystems/javascript.toml"
+fi
+
 ls "$ROOT/shims" | head -n 10 >&2
 test -f "$ROOT/runtime/press_shim.h"
 test -n "$(ls "$ROOT/ecosystems"/*.toml)"
